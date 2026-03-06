@@ -34,10 +34,10 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     )
     
     await update.message.reply_text(
-        f"Hello {user.first_name}! 👋\n\n"
-        "I'm here to help you record your work experience.\n"
-        "Let's start with your work history.\n\n"
-        "What is the name of the company you worked/work at?",
+        f"Привіт, {user.first_name}! 👋\n\n"
+        "Я допоможу тобі записати твій досвід роботи.\n"
+        "Давай почнемо з твоєї історії роботи.\n\n"
+        "Як називається компанія, в якій ти працював/працюєш?",
         reply_markup=ReplyKeyboardRemove(),
     )
     return COMPANY
@@ -47,8 +47,8 @@ async def company(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     context.user_data["company_name"] = update.message.text
     
     await update.message.reply_text(
-        f"Great! You worked at {update.message.text}.\n\n"
-        "What was/is your position or job title?"
+        f"Чудово! Ти працював у {update.message.text}.\n\n"
+        "Яка була/є твоя посада?"
     )
     return POSITION
 
@@ -57,8 +57,8 @@ async def position(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     context.user_data["position"] = update.message.text
     
     await update.message.reply_text(
-        "How many years of experience do you have in this role?\n"
-        "(e.g., '2 years', '6 months', '3+ years')"
+        "Скільки років досвіду ти маєш на цій посаді?\n"
+        "(наприклад, '2 роки', '6 місяців', '3+ роки')"
     )
     return YEARS
 
@@ -67,8 +67,8 @@ async def years(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     context.user_data["years_of_experience"] = update.message.text
     
     await update.message.reply_text(
-        "Please describe your main responsibilities and achievements in this role.\n"
-        "(You can write a brief summary or detailed description)"
+        "Опиши свої основні обов'язки та досягнення на цій посаді.\n"
+        "(Можеш написати короткий опис або детальний)"
     )
     return RESPONSIBILITIES
 
@@ -76,9 +76,9 @@ async def years(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
 async def responsibilities(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     context.user_data["responsibilities"] = update.message.text
     
-    reply_keyboard = [["Yes", "No"]]
+    reply_keyboard = [["Так", "Ні"]]
     await update.message.reply_text(
-        "Is this your current job?",
+        "Це твоя поточна робота?",
         reply_markup=ReplyKeyboardMarkup(
             reply_keyboard, one_time_keyboard=True, resize_keyboard=True
         ),
@@ -87,7 +87,7 @@ async def responsibilities(update: Update, context: ContextTypes.DEFAULT_TYPE) -
 
 
 async def is_current(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
-    is_current_job = update.message.text.lower() == "yes"
+    is_current_job = update.message.text.lower() in ["так", "yes"]
     context.user_data["is_current_job"] = is_current_job
     
     user = update.effective_user
@@ -102,14 +102,14 @@ async def is_current(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
         is_current_job=is_current_job,
     )
     
-    reply_keyboard = [["Yes, add more", "No, I'm done"]]
+    reply_keyboard = [["Так, додати ще", "Ні, завершити"]]
     await update.message.reply_text(
-        "✅ Your work experience has been saved!\n\n"
-        f"📍 Company: {context.user_data['company_name']}\n"
-        f"💼 Position: {context.user_data['position']}\n"
-        f"⏱ Experience: {context.user_data['years_of_experience']}\n"
-        f"📋 Current job: {'Yes' if is_current_job else 'No'}\n\n"
-        "Would you like to add another work experience?",
+        "✅ Твій досвід роботи збережено!\n\n"
+        f"📍 Компанія: {context.user_data['company_name']}\n"
+        f"💼 Посада: {context.user_data['position']}\n"
+        f"⏱ Досвід: {context.user_data['years_of_experience']}\n"
+        f"📋 Поточна робота: {'Так' if is_current_job else 'Ні'}\n\n"
+        "Бажаєш додати ще один досвід роботи?",
         reply_markup=ReplyKeyboardMarkup(
             reply_keyboard, one_time_keyboard=True, resize_keyboard=True
         ),
@@ -118,19 +118,19 @@ async def is_current(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
 
 
 async def add_more(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
-    if "yes" in update.message.text.lower():
+    if "так" in update.message.text.lower() or "yes" in update.message.text.lower():
         context.user_data.clear()
         await update.message.reply_text(
-            "Let's add another work experience.\n\n"
-            "What is the name of the company?",
+            "Давай додамо ще один досвід роботи.\n\n"
+            "Як називається компанія?",
             reply_markup=ReplyKeyboardRemove(),
         )
         return COMPANY
     else:
         await update.message.reply_text(
-            "Thank you for sharing your work experience! 🎉\n\n"
-            "You can use /start to add more experiences anytime,\n"
-            "or /view to see all your saved experiences.",
+            "Дякую, що поділився своїм досвідом роботи! 🎉\n\n"
+            "Ти можеш використати /start щоб додати більше досвіду,\n"
+            "або /view щоб переглянути всі збережені записи.",
             reply_markup=ReplyKeyboardRemove(),
         )
         return ConversationHandler.END
@@ -142,19 +142,19 @@ async def view_experiences(update: Update, context: ContextTypes.DEFAULT_TYPE) -
     
     if not experiences:
         await update.message.reply_text(
-            "You haven't added any work experience yet.\n"
-            "Use /start to begin adding your work history."
+            "Ти ще не додав жодного досвіду роботи.\n"
+            "Використай /start щоб почати додавати історію роботи."
         )
         return
     
-    message = "📋 Your Work Experience:\n\n"
+    message = "📋 Твій досвід роботи:\n\n"
     for i, exp in enumerate(experiences, 1):
-        current_badge = " (Current)" if exp["is_current_job"] else ""
+        current_badge = " (Поточна)" if exp["is_current_job"] else ""
         message += (
             f"**{i}. {exp['company_name']}**{current_badge}\n"
-            f"   Position: {exp['position']}\n"
-            f"   Experience: {exp['years_of_experience']}\n"
-            f"   Responsibilities: {exp['responsibilities'][:100]}{'...' if len(exp['responsibilities']) > 100 else ''}\n\n"
+            f"   Посада: {exp['position']}\n"
+            f"   Досвід: {exp['years_of_experience']}\n"
+            f"   Обов'язки: {exp['responsibilities'][:100]}{'...' if len(exp['responsibilities']) > 100 else ''}\n\n"
         )
     
     await update.message.reply_text(message, parse_mode="Markdown")
@@ -162,7 +162,7 @@ async def view_experiences(update: Update, context: ContextTypes.DEFAULT_TYPE) -
 
 async def cancel(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     await update.message.reply_text(
-        "Operation cancelled. Use /start to begin again.",
+        "Операцію скасовано. Використай /start щоб почати знову.",
         reply_markup=ReplyKeyboardRemove(),
     )
     context.user_data.clear()
@@ -171,11 +171,11 @@ async def cancel(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
 
 async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await update.message.reply_text(
-        "📖 Available Commands:\n\n"
-        "/start - Start adding work experience\n"
-        "/view - View all your saved experiences\n"
-        "/cancel - Cancel current operation\n"
-        "/help - Show this help message"
+        "📖 Доступні команди:\n\n"
+        "/start - Почати додавати досвід роботи\n"
+        "/view - Переглянути всі збережені записи\n"
+        "/cancel - Скасувати поточну операцію\n"
+        "/help - Показати це повідомлення"
     )
 
 
