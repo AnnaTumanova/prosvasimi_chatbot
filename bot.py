@@ -37,7 +37,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
         f"Привіт, {user.first_name}! 👋\n\n"
         "Я допоможу тобі записати твій досвід роботи.\n"
         "Давай почнемо з твоєї історії роботи.\n\n"
-        "Як називається компанія, в якій ти працював/працюєш?",
+        "Як називається компанія, в якій ти працював/працюєш?!!",
         reply_markup=ReplyKeyboardRemove(),
     )
     return COMPANY
