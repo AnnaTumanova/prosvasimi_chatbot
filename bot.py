@@ -1,5 +1,14 @@
 import os
 import logging
+import asyncio
+
+# Перевірка чи вже є event loop (потрібно для деяких середовищ)
+try:
+    asyncio.get_running_loop()
+except RuntimeError:
+    loop = asyncio.new_event_loop()
+    asyncio.set_event_loop(loop)
+
 from telegram import Update, ReplyKeyboardMarkup, ReplyKeyboardRemove
 from telegram.ext import (
     Application,
@@ -9,202 +18,334 @@ from telegram.ext import (
     ContextTypes,
     filters,
 )
+
 from dotenv import load_dotenv
 from database import Database
 
 load_dotenv()
 
+# Налаштування логів (щоб бачити помилки і роботу бота)
 logging.basicConfig(
-    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s", level=logging.INFO
+    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
+    level=logging.INFO,
 )
 logger = logging.getLogger(__name__)
 
 db = Database()
 
-COMPANY, POSITION, YEARS, RESPONSIBILITIES, IS_CURRENT, ADD_MORE = range(6)
+# --------- СТАНИ ДІАЛОГУ (кроки сценарію) ---------
+CONSENT, NAME, CONTACT, DISABILITY, JOB_TYPE, EXPERIENCE, EXPERIENCE_TEXT, SKILLS, CONDITIONS, PRIORITY, HOURS, FINAL = range(12)
 
 
+# --------------------------------------------------
+# 1. START
+# --------------------------------------------------
+# Запускається коли користувач пише /start
+# Бот вітається і питає чи починати консультацію
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
-    user = update.effective_user
-    db.get_or_create_user(
-        telegram_id=user.id,
-        username=user.username,
-        first_name=user.first_name,
-        last_name=user.last_name,
-    )
-    
+
+    reply_keyboard = [["Так", "Пізніше"]]
+
     await update.message.reply_text(
-        f"Привіт, {user.first_name}! 👋\n\n"
-        "Я допоможу тобі записати твій досвід роботи.\n"
-        "Давай почнемо з твоєї історії роботи.\n\n"
-        "Як називається компанія, в якій ти працював/працюєш?!!",
-        reply_markup=ReplyKeyboardRemove(),
-    )
-    return COMPANY
-
-
-async def company(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
-    context.user_data["company_name"] = update.message.text
-    
-    await update.message.reply_text(
-        f"Чудово! Ти працював у {update.message.text}.\n\n"
-        "Яка була/є твоя посада?"
-    )
-    return POSITION
-
-
-async def position(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
-    context.user_data["position"] = update.message.text
-    
-    await update.message.reply_text(
-        "Скільки років досвіду ти маєш на цій посаді?\n"
-        "(наприклад, '2 роки', '6 місяців', '3+ роки')"
-    )
-    return YEARS
-
-
-async def years(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
-    context.user_data["years_of_experience"] = update.message.text
-    
-    await update.message.reply_text(
-        "Опиши свої основні обов'язки та досягнення на цій посаді.\n"
-        "(Можеш написати короткий опис або детальний)"
-    )
-    return RESPONSIBILITIES
-
-
-async def responsibilities(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
-    context.user_data["responsibilities"] = update.message.text
-    
-    reply_keyboard = [["Так", "Ні"]]
-    await update.message.reply_text(
-        "Це твоя поточна робота?",
+        "Привіт 👋\n\n"
+        "Я допоможу знайти роботу, яка підходить саме тобі.\n"
+        "Чи потрібна тобі консультація?\n"
+        "Почнемо?",
         reply_markup=ReplyKeyboardMarkup(
-            reply_keyboard, one_time_keyboard=True, resize_keyboard=True
+            reply_keyboard,
+            resize_keyboard=True,
+            one_time_keyboard=True,
         ),
     )
-    return IS_CURRENT
+
+    return CONSENT
 
 
-async def is_current(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
-    is_current_job = update.message.text.lower() in ["так", "yes"]
-    context.user_data["is_current_job"] = is_current_job
-    
-    user = update.effective_user
-    user_id = db.get_or_create_user(telegram_id=user.id)
-    
-    db.save_work_experience(
-        user_id=user_id,
-        company_name=context.user_data["company_name"],
-        position=context.user_data["position"],
-        years_of_experience=context.user_data["years_of_experience"],
-        responsibilities=context.user_data["responsibilities"],
-        is_current_job=is_current_job,
-    )
-    
-    reply_keyboard = [["Так, додати ще", "Ні, завершити"]]
-    await update.message.reply_text(
-        "✅ Твій досвід роботи збережено!\n\n"
-        f"📍 Компанія: {context.user_data['company_name']}\n"
-        f"💼 Посада: {context.user_data['position']}\n"
-        f"⏱ Досвід: {context.user_data['years_of_experience']}\n"
-        f"📋 Поточна робота: {'Так' if is_current_job else 'Ні'}\n\n"
-        "Бажаєш додати ще один досвід роботи?",
-        reply_markup=ReplyKeyboardMarkup(
-            reply_keyboard, one_time_keyboard=True, resize_keyboard=True
-        ),
-    )
-    return ADD_MORE
+# --------------------------------------------------
+# 1.5 Чи погоджується користувач почати
+# --------------------------------------------------
+async def consent(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
 
+    text = update.message.text.lower()
 
-async def add_more(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
-    if "так" in update.message.text.lower() or "yes" in update.message.text.lower():
-        context.user_data.clear()
+    if "так" in text:
         await update.message.reply_text(
-            "Давай додамо ще один досвід роботи.\n\n"
-            "Як називається компанія?",
+            "Як я можу до тебе звертатися?\n"
+            "(імʼя або нік)",
             reply_markup=ReplyKeyboardRemove(),
         )
-        return COMPANY
+        return NAME
+
     else:
         await update.message.reply_text(
-            "Дякую, що поділився своїм досвідом роботи! 🎉\n\n"
-            "Ти можеш використати /start щоб додати більше досвіду,\n"
-            "або /view щоб переглянути всі збережені записи.",
-            reply_markup=ReplyKeyboardRemove(),
+            "Добре 🙂 Напиши /start коли будеш готовий."
         )
         return ConversationHandler.END
 
 
-async def view_experiences(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    user = update.effective_user
-    experiences = db.get_user_experiences(user.id)
-    
-    if not experiences:
-        await update.message.reply_text(
-            "Ти ще не додав жодного досвіду роботи.\n"
-            "Використай /start щоб почати додавати історію роботи."
-        )
-        return
-    
-    message = "📋 Твій досвід роботи:\n\n"
-    for i, exp in enumerate(experiences, 1):
-        current_badge = " (Поточна)" if exp["is_current_job"] else ""
-        message += (
-            f"**{i}. {exp['company_name']}**{current_badge}\n"
-            f"   Посада: {exp['position']}\n"
-            f"   Досвід: {exp['years_of_experience']}\n"
-            f"   Обов'язки: {exp['responsibilities'][:100]}{'...' if len(exp['responsibilities']) > 100 else ''}\n\n"
-        )
-    
-    await update.message.reply_text(message, parse_mode="Markdown")
+# --------------------------------------------------
+# 2. ІМʼЯ КОРИСТУВАЧА
+# --------------------------------------------------
+# Зберігає ім'я або нік
+async def name(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
 
+    context.user_data["name"] = update.message.text
 
-async def cancel(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     await update.message.reply_text(
-        "Операцію скасовано. Використай /start щоб почати знову.",
+        "Як з тобою звʼязатися?\n"
+        "(телеграм, телефон або email)"
+    )
+
+    return CONTACT
+
+
+# --------------------------------------------------
+# 3. КОНТАКТ
+# --------------------------------------------------
+# Зберігає контакт користувача
+async def contact(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+
+    context.user_data["contact"] = update.message.text
+
+    reply_keyboard = [["легка", "середня", "значна"]]
+
+    await update.message.reply_text(
+        "Яка в тебе інвалідність?",
+        reply_markup=ReplyKeyboardMarkup(
+            reply_keyboard,
+            resize_keyboard=True,
+            one_time_keyboard=True,
+        ),
+    )
+
+    return DISABILITY
+
+
+# --------------------------------------------------
+# 3.5 РІВЕНЬ ІНВАЛІДНОСТІ
+# --------------------------------------------------
+async def disability(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+
+    context.user_data["disability"] = update.message.text
+
+    reply_keyboard = [
+        ["Віддалену", "В офісі"],
+        ["Часткова зайнятість", "Не знаю — потрібна порада"],
+    ]
+
+    await update.message.reply_text(
+        "Яку роботу ти шукаєш?",
+        reply_markup=ReplyKeyboardMarkup(
+            reply_keyboard,
+            resize_keyboard=True,
+        ),
+    )
+
+    return JOB_TYPE
+
+
+# --------------------------------------------------
+# 4. ТИП РОБОТИ
+# --------------------------------------------------
+async def job_type(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+
+    context.user_data["job_type"] = update.message.text
+
+    reply_keyboard = [["Так", "Ні", "Дуже невеликий"]]
+
+    await update.message.reply_text(
+        "Чи є у тебе досвід роботи?",
+        reply_markup=ReplyKeyboardMarkup(
+            reply_keyboard,
+            resize_keyboard=True,
+        ),
+    )
+
+    return EXPERIENCE
+
+
+# --------------------------------------------------
+# 5. ЧИ Є ДОСВІД
+# --------------------------------------------------
+# --------------------------------------------------
+# 5. ЧИ Є ДОСВІД
+# --------------------------------------------------
+async def experience(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+
+    context.user_data["experience"] = update.message.text
+
+    if "так" in update.message.text.lower():
+
+        await update.message.reply_text(
+            "Напиши 1–2 речення, чим ти займався/лась.",
+            reply_markup=ReplyKeyboardRemove()
+        )
+
+        return EXPERIENCE_TEXT
+
+    else:
+
+        await update.message.reply_text(
+            "Що ти вмієш або що тобі вдається найкраще?",
+            reply_markup=ReplyKeyboardRemove()
+        )
+
+        return SKILLS
+# --------------------------------------------------
+# 5.5 ОПИС ДОСВІДУ
+# --------------------------------------------------
+async def experience_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+
+    context.user_data["experience_text"] = update.message.text
+
+    await update.message.reply_text(
+        "Що ти вмієш або що тобі вдається найкраще?"
+    )
+
+    return SKILLS
+# --------------------------------------------------
+# 6. НАВИЧКИ
+# --------------------------------------------------
+async def skills(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+
+    context.user_data["skills"] = update.message.text
+
+    reply_keyboard = [["Так", "Ні", "Хочу пояснити пізніше"]]
+
+    await update.message.reply_text(
+        "Чи потрібні тобі особливі умови на роботі?",
+        reply_markup=ReplyKeyboardMarkup(reply_keyboard, resize_keyboard=True),
+    )
+
+    return CONDITIONS
+
+
+# --------------------------------------------------
+# 7. ОСОБЛИВІ УМОВИ
+# --------------------------------------------------
+async def conditions(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+
+    context.user_data["conditions"] = update.message.text
+
+    reply_keyboard = [
+        ["Спокійна робота"],
+        ["Стабільний дохід"],
+        ["Робота з дому"],
+        ["Навчитися новому"],
+    ]
+
+    await update.message.reply_text(
+        "Що для тебе важливіше зараз?",
+        reply_markup=ReplyKeyboardMarkup(reply_keyboard, resize_keyboard=True),
+    )
+
+    return PRIORITY
+
+
+# --------------------------------------------------
+# 8. ПРІОРИТЕТ
+# --------------------------------------------------
+async def priority(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+
+    context.user_data["priority"] = update.message.text
+
+    reply_keyboard = [["2–4", "4–6"], ["6–8", "Поки не знаю"]]
+
+    await update.message.reply_text(
+        "Скільки годин на день ти готовий працювати?",
+        reply_markup=ReplyKeyboardMarkup(reply_keyboard, resize_keyboard=True),
+    )
+
+    return HOURS
+
+
+# --------------------------------------------------
+# 9. ГОДИНИ РОБОТИ
+# --------------------------------------------------
+async def hours(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+
+    context.user_data["hours"] = update.message.text
+
+    reply_keyboard = [
+        ["Показати варіанти"],
+        ["Поговорити з консультантом"],
+    ]
+
+    await update.message.reply_text(
+        "Добре.\n"
+        "Я підберу варіанти, які підходять людям у схожій ситуації.",
+        reply_markup=ReplyKeyboardMarkup(reply_keyboard, resize_keyboard=True),
+    )
+
+    return FINAL
+
+
+# --------------------------------------------------
+# 10. ФІНАЛ
+# --------------------------------------------------
+async def final(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+
+    user_id = db.get_or_create_user(
+        update.effective_user.id,
+        update.effective_user.username
+    )
+
+    db.save_profile(user_id, context.user_data)
+
+    await update.message.reply_text(
+        "Дякую за відповіді!\n"
+        "Ми скоро запропонуємо варіанти роботи.",
         reply_markup=ReplyKeyboardRemove(),
     )
-    context.user_data.clear()
+
+    return ConversationHandler.END
+
+# --------------------------------------------------
+# СКАСУВАННЯ ДІАЛОГУ
+# --------------------------------------------------
+async def cancel(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+
+    await update.message.reply_text(
+        "Операцію скасовано.",
+        reply_markup=ReplyKeyboardRemove(),
+    )
+
     return ConversationHandler.END
 
 
-async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    await update.message.reply_text(
-        "📖 Доступні команди:\n\n"
-        "/start - Почати додавати досвід роботи\n"
-        "/view - Переглянути всі збережені записи\n"
-        "/cancel - Скасувати поточну операцію\n"
-        "/help - Показати це повідомлення"
-    )
+# --------------------------------------------------
+# ГОЛОВНА ФУНКЦІЯ ЗАПУСКУ БОТА
+# --------------------------------------------------
+def main():
 
-
-def main() -> None:
     token = os.getenv("TELEGRAM_BOT_TOKEN")
-    if not token:
-        raise ValueError("TELEGRAM_BOT_TOKEN not found in environment variables")
-    
+
     application = Application.builder().token(token).build()
-    
+
     conv_handler = ConversationHandler(
         entry_points=[CommandHandler("start", start)],
         states={
-            COMPANY: [MessageHandler(filters.TEXT & ~filters.COMMAND, company)],
-            POSITION: [MessageHandler(filters.TEXT & ~filters.COMMAND, position)],
-            YEARS: [MessageHandler(filters.TEXT & ~filters.COMMAND, years)],
-            RESPONSIBILITIES: [MessageHandler(filters.TEXT & ~filters.COMMAND, responsibilities)],
-            IS_CURRENT: [MessageHandler(filters.TEXT & ~filters.COMMAND, is_current)],
-            ADD_MORE: [MessageHandler(filters.TEXT & ~filters.COMMAND, add_more)],
+            CONSENT: [MessageHandler(filters.TEXT, consent)],
+            NAME: [MessageHandler(filters.TEXT, name)],
+            CONTACT: [MessageHandler(filters.TEXT, contact)],
+            DISABILITY: [MessageHandler(filters.TEXT, disability)],
+            JOB_TYPE: [MessageHandler(filters.TEXT, job_type)],
+            EXPERIENCE: [MessageHandler(filters.TEXT, experience)],
+            EXPERIENCE_TEXT: [MessageHandler(filters.TEXT, experience_text)],
+            SKILLS: [MessageHandler(filters.TEXT, skills)],
+            CONDITIONS: [MessageHandler(filters.TEXT, conditions)],
+            PRIORITY: [MessageHandler(filters.TEXT, priority)],
+            HOURS: [MessageHandler(filters.TEXT, hours)],
+            FINAL: [MessageHandler(filters.TEXT, final)],
         },
         fallbacks=[CommandHandler("cancel", cancel)],
     )
-    
+
     application.add_handler(conv_handler)
-    application.add_handler(CommandHandler("view", view_experiences))
-    application.add_handler(CommandHandler("help", help_command))
-    
+
     logger.info("Bot started!")
-    application.run_polling(allowed_updates=Update.ALL_TYPES)
+
+    application.run_polling()
 
 
 if __name__ == "__main__":
