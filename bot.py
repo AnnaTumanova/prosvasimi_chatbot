@@ -34,7 +34,7 @@ logger = logging.getLogger(__name__)
 db = Database()
 
 # --------- СТАНИ ДІАЛОГУ (кроки сценарію) ---------
-CONSENT, NAME, CONTACT, DISABILITY, JOB_TYPE, EXPERIENCE, EXPERIENCE_TEXT, SKILLS, CONDITIONS, PRIORITY, HOURS, FINAL = range(12)
+CONSENT, NAME, CONTACT, DISABILITY, JOB, JOB_TYPE, EXPERIENCE, EXPERIENCE_TEXT, SKILLS, CONDITIONS, PRIORITY, HOURS, FINAL = range(13)
 
 
 # --------------------------------------------------
@@ -62,10 +62,9 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
 
 
 # --------------------------------------------------
-# 1.5 Чи погоджується користувач почати
+# 1.5 Чи погоджується користувач почати                      ІМʼЯ КОРИСТУВАЧА 
 # --------------------------------------------------
 async def consent(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
-
     text = update.message.text.lower()
 
     if "так" in text:
@@ -81,31 +80,105 @@ async def consent(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
             "Добре 🙂 Напиши /start коли будеш готовий."
         )
         return ConversationHandler.END
-
-
 # --------------------------------------------------
-# 2. ІМʼЯ КОРИСТУВАЧА
+#2 Нейм                  ІМʼЯ КОРИСТУВАЧА 
 # --------------------------------------------------
-# Зберігає ім'я або нік
+
+# 🔥 ВСТАВЛЯЄШ СЮДИ
+from telegram import KeyboardButton
+
 async def name(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
-
     context.user_data["name"] = update.message.text
 
+    contact_keyboard = [
+        [KeyboardButton("Telegram")],
+        [KeyboardButton("Email")],
+        [KeyboardButton("Phone", request_contact=True)],
+    ]
+
+    contact_markup = ReplyKeyboardMarkup(
+        contact_keyboard,
+        one_time_keyboard=True,
+        resize_keyboard=True
+    )
+
     await update.message.reply_text(
-        "Як з тобою звʼязатися?\n"
-        "(телеграм, телефон або email)"
+        "Як з тобою звʼязатися?",
+        reply_markup=contact_markup
     )
 
     return CONTACT
 
+# --------------------------------------------------
+#2/3 contact
+# --------------------------------------------------
 
-# --------------------------------------------------
-# 3. КОНТАКТ
-# --------------------------------------------------
-# Зберігає контакт користувача
 async def contact(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
 
-    context.user_data["contact"] = update.message.text
+
+
+
+    # --- якщо натиснув кнопку телефону ---
+    if update.message.contact:
+        phone = update.message.contact.phone_number
+        context.user_data["contact"] = phone
+
+        await update.message.reply_text(f"Збережено телефон: {phone}")
+        return  await disability(update, context)
+
+    text = update.message.text
+
+    # --- якщо ми вже ЧЕКАЄМО ввід ---
+    if context.user_data.get("contact_type") == "email":
+        context.user_data["contact"] = text
+        await update.message.reply_text(f"Email збережено: {text}")
+        context.user_data.pop("contact_type", None)
+        return  await disability(update, context)
+
+    if context.user_data.get("contact_type") == "phone":
+        context.user_data["contact"] = text
+        await update.message.reply_text(f"Телефон збережено: {text}")
+        context.user_data.pop("contact_type", None)
+        return  await disability(update, context)
+
+    if context.user_data.get("contact_type") == "telegram_manual":
+        context.user_data["contact"] = text
+        await update.message.reply_text(f"Збережено Telegram: {text}")
+        context.user_data.pop("contact_type", None)
+        return  await disability(update, context)
+
+    # --- TELEGRAM ---
+    if text == "Telegram":
+        username = update.effective_user.username
+
+        if username:
+            context.user_data["contact"] = f"@{username}"
+            await update.message.reply_text(f"Збережено: @{username}")
+            return  await disability(update, context)
+        else:
+            context.user_data["contact_type"] = "telegram_manual"
+            await update.message.reply_text("Введи свій Telegram username:")
+            return CONTACT
+
+    # --- EMAIL ---
+    elif text == "Email":
+        context.user_data["contact_type"] = "email"
+        await update.message.reply_text("Напиши свій email:")
+        return CONTACT
+
+    # --- PHONE ---
+    elif text == "Phone":
+        context.user_data["contact_type"] = "phone"
+        await update.message.reply_text("Напиши свій номер телефону:")
+        return CONTACT
+
+# --------------------------------------------------
+# 3. РІВЕНЬ ІНВАЛІДНОСТІ
+# --------------------------------------------------
+# Зберігає контакт користувача
+async def disability(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+
+    context.user_data["disability"] = update.message.text
 
     reply_keyboard = [["легка", "середня", "значна"]]
 
@@ -118,15 +191,15 @@ async def contact(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
         ),
     )
 
-    return DISABILITY
+    return JOB
 
 
 # --------------------------------------------------
-# 3.5 РІВЕНЬ ІНВАЛІДНОСТІ
+# 3.5 РОБОТИ
 # --------------------------------------------------
-async def disability(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+async def job(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
 
-    context.user_data["disability"] = update.message.text
+    context.user_data["job"] = update.message.text
 
     reply_keyboard = [
         ["Віддалену", "В офісі"],
@@ -145,7 +218,7 @@ async def disability(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
 
 
 # --------------------------------------------------
-# 4. ТИП РОБОТИ
+# 4. ТИП  РОБОТИ
 # --------------------------------------------------
 async def job_type(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
 
@@ -164,9 +237,7 @@ async def job_type(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     return EXPERIENCE
 
 
-# --------------------------------------------------
-# 5. ЧИ Є ДОСВІД
-# --------------------------------------------------
+
 # --------------------------------------------------
 # 5. ЧИ Є ДОСВІД
 # --------------------------------------------------
@@ -327,8 +398,9 @@ def main():
         states={
             CONSENT: [MessageHandler(filters.TEXT, consent)],
             NAME: [MessageHandler(filters.TEXT, name)],
-            CONTACT: [MessageHandler(filters.TEXT, contact)],
+           CONTACT: [MessageHandler(filters.TEXT | filters.CONTACT, contact)],
             DISABILITY: [MessageHandler(filters.TEXT, disability)],
+            JOB: [MessageHandler(filters.TEXT, job_type)],
             JOB_TYPE: [MessageHandler(filters.TEXT, job_type)],
             EXPERIENCE: [MessageHandler(filters.TEXT, experience)],
             EXPERIENCE_TEXT: [MessageHandler(filters.TEXT, experience_text)],
