@@ -19,6 +19,7 @@ def index():
         <th>Ім'я</th>
         <th>Контакт</th>
         <th>Інвалідність</th>
+         th>Робота</th>
         <th>Тип роботи</th>
         <th>Досвід</th>
         <th>Опис досвіду</th>
@@ -38,6 +39,7 @@ def index():
             <td>{u["name"]}</td>
             <td>{u["contact"]}</td>
             <td>{u["disability"]}</td>
+            <td>{u["job"]}</td>
             <td>{u["job_type"]}</td>
             <td>{u["experience"]}</td>
             <td>{u.get("experience_text", "")}</td>
