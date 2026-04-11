@@ -9,12 +9,13 @@ except RuntimeError:
     loop = asyncio.new_event_loop()
     asyncio.set_event_loop(loop)
 
-from telegram import Update, ReplyKeyboardMarkup, ReplyKeyboardRemove
+from telegram import Update, ReplyKeyboardMarkup, ReplyKeyboardRemove, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import (
     Application,
     CommandHandler,
     MessageHandler,
     ConversationHandler,
+    CallbackQueryHandler,
     ContextTypes,
     filters,
 )
@@ -34,7 +35,14 @@ logger = logging.getLogger(__name__)
 db = Database()
 
 # --------- СТАНИ ДІАЛОГУ (кроки сценарію) ---------
-CONSENT, NAME, CONTACT, DISABILITY, JOB, JOB_TYPE, EXPERIENCE, EXPERIENCE_TEXT, SKILLS, CONDITIONS, PRIORITY, HOURS, FINAL = range(13)
+CONSENT, NAME, CONTACT, DISABILITY, JOB, JOB_TYPE, EXPERIENCE, EXPERIENCE_TEXT, SKILLS, CONDITIONS, PRIORITY, HOURS, FINAL, CHECK_SUBSCRIPTION = range(14)
+
+# Telegram канал для підписки
+CHANNEL_USERNAME = "prosvasimi_official"
+CHANNEL_LINK = "https://t.me/prosvasimi_official"
+
+# Шлях до PDF файлу
+PDF_FILE_PATH = "гайд_Як створити ефективне CV.pdf"
 
 
 # --------------------------------------------------
@@ -369,7 +377,85 @@ async def final(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
         reply_markup=ReplyKeyboardRemove(),
     )
 
-    return ConversationHandler.END
+    # Просимо підписатися на канал
+    keyboard = [
+        [InlineKeyboardButton("📢 Підписатися на канал", url=CHANNEL_LINK)],
+        [InlineKeyboardButton("✅ Я підписався/лась", callback_data="check_subscription")]
+    ]
+    reply_markup = InlineKeyboardMarkup(keyboard)
+
+    await update.message.reply_text(
+        "Щоб отримати корисний гайд «Як створити ефективне CV», "
+        "підпишись на наш канал 👇",
+        reply_markup=reply_markup
+    )
+
+    return CHECK_SUBSCRIPTION
+
+
+# --------------------------------------------------
+# 11. ПЕРЕВІРКА ПІДПИСКИ
+# --------------------------------------------------
+async def check_subscription(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    query = update.callback_query
+    await query.answer()
+
+    user_id = query.from_user.id
+
+    try:
+        # Перевіряємо чи користувач підписаний на канал
+        chat_member = await context.bot.get_chat_member(f"@{CHANNEL_USERNAME}", user_id)
+        
+        if chat_member.status in ["member", "administrator", "creator"]:
+            # Користувач підписаний - надсилаємо PDF
+            await query.edit_message_text("Дякую за підписку! 🎉\nНадсилаю тобі гайд...")
+            
+            # Надсилаємо PDF файл
+            with open(PDF_FILE_PATH, "rb") as pdf_file:
+                await context.bot.send_document(
+                    chat_id=user_id,
+                    document=pdf_file,
+                    filename="Як створити ефективне CV.pdf",
+                    caption="📄 Ось твій гайд «Як створити ефективне CV»!\nУспіхів у пошуку роботи! 💪"
+                )
+            
+            return ConversationHandler.END
+        else:
+            # Користувач не підписаний
+            keyboard = [
+                [InlineKeyboardButton("📢 Підписатися на канал", url=CHANNEL_LINK)],
+                [InlineKeyboardButton("✅ Я підписався/лась", callback_data="check_subscription")]
+            ]
+            reply_markup = InlineKeyboardMarkup(keyboard)
+            
+            await query.edit_message_text(
+                "❌ Ти ще не підписаний/а на канал.\n"
+                "Підпишись, щоб отримати гайд 👇",
+                reply_markup=reply_markup
+            )
+            return CHECK_SUBSCRIPTION
+            
+    except Exception as e:
+        logger.error(f"Error checking subscription: {e}")
+        # Якщо помилка - все одно надсилаємо PDF
+        await query.edit_message_text("Надсилаю тобі гайд...")
+        
+        try:
+            with open(PDF_FILE_PATH, "rb") as pdf_file:
+                await context.bot.send_document(
+                    chat_id=user_id,
+                    document=pdf_file,
+                    filename="Як створити ефективне CV.pdf",
+                    caption="📄 Ось твій гайд «Як створити ефективне CV»!\nУспіхів у пошуку роботи! 💪"
+                )
+        except Exception as pdf_error:
+            logger.error(f"Error sending PDF: {pdf_error}")
+            await context.bot.send_message(
+                chat_id=user_id,
+                text="На жаль, не вдалося надіслати файл. Зверніться до адміністратора."
+            )
+        
+        return ConversationHandler.END
 
 # --------------------------------------------------
 # СКАСУВАННЯ ДІАЛОГУ
@@ -409,6 +495,7 @@ def main():
             PRIORITY: [MessageHandler(filters.TEXT, priority)],
             HOURS: [MessageHandler(filters.TEXT, hours)],
             FINAL: [MessageHandler(filters.TEXT, final)],
+            CHECK_SUBSCRIPTION: [CallbackQueryHandler(check_subscription)],
         },
         fallbacks=[CommandHandler("cancel", cancel)],
     )

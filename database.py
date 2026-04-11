@@ -1,18 +1,22 @@
-import sqlite3
+import os
+import psycopg2
+from psycopg2.extras import RealDictCursor
 from typing import List, Dict, Any
+from dotenv import load_dotenv
+
+load_dotenv()
 
 
 class Database:
 
-    def __init__(self, db_path: str = "job_bot.db"):
-        self.db_path = db_path
+    def __init__(self):
+        self.database_url = os.getenv("DATABASE_URL")
+        if not self.database_url:
+            raise ValueError("DATABASE_URL not found in environment variables")
         self.init_db()
 
-    def get_connection(self) -> sqlite3.Connection:
-
-        conn = sqlite3.connect(self.db_path)
-        conn.row_factory = sqlite3.Row
-
+    def get_connection(self):
+        conn = psycopg2.connect(self.database_url)
         return conn
 
 
@@ -23,8 +27,8 @@ class Database:
 
         cursor.execute("""
         CREATE TABLE IF NOT EXISTS users (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            telegram_id INTEGER UNIQUE,
+            id SERIAL PRIMARY KEY,
+            telegram_id BIGINT UNIQUE,
             username TEXT,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         )
@@ -32,7 +36,7 @@ class Database:
 
         cursor.execute("""
         CREATE TABLE IF NOT EXISTS job_profiles (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id SERIAL PRIMARY KEY,
             user_id INTEGER,
 
             name TEXT,
@@ -65,25 +69,24 @@ class Database:
         cursor = conn.cursor()
 
         cursor.execute(
-            "SELECT id FROM users WHERE telegram_id = ?",
+            "SELECT id FROM users WHERE telegram_id = %s",
             (telegram_id,)
         )
 
         user = cursor.fetchone()
 
         if user:
-            user_id = user["id"]
+            user_id = user[0]
 
         else:
 
             cursor.execute(
-                "INSERT INTO users (telegram_id, username) VALUES (?, ?)",
+                "INSERT INTO users (telegram_id, username) VALUES (%s, %s) RETURNING id",
                 (telegram_id, username)
             )
 
+            user_id = cursor.fetchone()[0]
             conn.commit()
-
-            user_id = cursor.lastrowid
 
         conn.close()
 
@@ -101,7 +104,6 @@ class Database:
             name,
             contact,
             disability,
-            job,
             job_type,
             experience,
             experience_text,
@@ -110,14 +112,13 @@ class Database:
             priority,
             hours
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             user_id,
             data.get("name"),
             data.get("contact"),
             data.get("disability"),
-            data.get("job"),
             data.get("job_type"),
             data.get("experience"),
             data.get("experience_text"),
@@ -135,7 +136,7 @@ class Database:
     def get_all_profiles(self) -> List[Dict[str, Any]]:
 
         conn = self.get_connection()
-        cursor = conn.cursor()
+        cursor = conn.cursor(cursor_factory=RealDictCursor)
 
         cursor.execute("""
         SELECT * FROM job_profiles
